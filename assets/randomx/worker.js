@@ -704,6 +704,14 @@ function nextNonceRange(job, wanted) {
   return { startNonce: (job._noncePrefix + job._nonceBase + next) >>> 0, count };
 }
 
+function miningBatchSize(threads, difficulty) {
+  // The WASM API returns one share per batch. Keep the original batch on
+  // easy jobs, and expand only while the expected shares per batch are low.
+  const shareLimit = difficulty / 512n;
+  const maxBatch = threads * 8;
+  return Math.max(threads * 2, shareLimit >= BigInt(maxBatch) ? maxBatch : Number(shareLimit));
+}
+
 function mineLoop() {
   if (!mining) return;
 
@@ -724,7 +732,9 @@ function mineLoop() {
     pendingJob = null;
     currentJob._blob = hexToBytes(currentJob.blob);
     currentJob._targetBytes = parsePoolTarget(currentJob.target);
-    currentJob._targetDiff = targetToDiff(currentJob._targetBytes).toString();
+    const difficulty = targetToDiff(currentJob._targetBytes);
+    currentJob._targetDiff = difficulty.toString();
+    currentJob._batchSize = miningBatchSize(datasetThreads, difficulty);
     initializeNonceRange(currentJob);
   }
 
@@ -739,10 +749,16 @@ function mineLoop() {
   let hashCount = 0;
   const start = performance.now();
   const useParallelMining = fullMemory && datasetThreads > 1 && mineCtx && api.mine_batch_context;
+  const batchSize = useParallelMining ? currentJob._batchSize : 1;
+  if (useParallelMining) {
+    // The native context copies the blob and writes each nonce itself.
+    Module.HEAPU8.set(blob, inputPtr);
+    Module.HEAPU8.set(targetBytes, targetPtr);
+  }
 
   // Hash until ~1 second has passed, then yield
   while (performance.now() - start < sliceMs) {
-    const range = nextNonceRange(currentJob, useParallelMining ? datasetThreads * 2 : 1);
+    const range = nextNonceRange(currentJob, batchSize);
     if (!range) {
       // Do not repeat the same nonce range if a pool leaves a job active
       // for a long time. A fresh job resumes mining with the resident dataset.
@@ -751,16 +767,9 @@ function mineLoop() {
       return;
     }
     const { startNonce, count: batchCount } = range;
-    blob[nonceOffset] = startNonce & 0xFF;
-    blob[nonceOffset + 1] = (startNonce >> 8) & 0xFF;
-    blob[nonceOffset + 2] = (startNonce >> 16) & 0xFF;
-    blob[nonceOffset + 3] = (startNonce >> 24) & 0xFF;
-
     if (useParallelMining) {
       const batchJob = currentJob;
 
-      Module.HEAPU8.set(blob, inputPtr);
-      Module.HEAPU8.set(targetBytes, targetPtr);
       const done = api.mine_batch_context(
         mineCtx,
         inputPtr,
@@ -799,6 +808,10 @@ function mineLoop() {
         });
       }
     } else {
+      blob[nonceOffset] = startNonce & 0xFF;
+      blob[nonceOffset + 1] = (startNonce >> 8) & 0xFF;
+      blob[nonceOffset + 2] = (startNonce >> 16) & 0xFF;
+      blob[nonceOffset + 3] = (startNonce >> 24) & 0xFF;
       Module.HEAPU8.set(blob, inputPtr);
       api.calculate_hash(vm, inputPtr, blob.length, hashPtr);
       hashCount++;

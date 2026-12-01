@@ -89,7 +89,7 @@
                             <input type="checkbox" id="full-power-mode">
                             <span>
                                 <strong>Full power mode</strong>
-                                <small>ブラウザが報告する論理スレッドを最大32まで使います。軽量モードのスレッド数はメモリ枠で調整されます。軽量モードは1スレッド約300 MiB、高速モードは合計約2.5 GiBを使います。</small>
+                                <small>空欄なら最大32スレッド。数を指定して採掘速度を比較できます。軽量モードは1スレッド約300 MiB、高速モードは合計約2.5 GiBを使います。</small>
                             </span>
                         </label>
 
@@ -106,10 +106,11 @@
 
                         <div class="donate-setting">
                             <div class="donate-setting-head">
-                                <label for="thread-count">Thread cap</label>
+                                <label id="thread-cap-label" for="thread-count">Thread cap</label>
                                 <span id="thread-hint">1 thread</span>
                             </div>
                             <input type="number" id="thread-count" min="1" max="4" step="1" value="1" inputmode="numeric">
+                            <input type="number" id="full-thread-count" min="1" max="32" step="1" placeholder="最大" inputmode="numeric" hidden>
                         </div>
                     </div>
 
@@ -182,6 +183,6 @@
         </section>
     </main>
 
-    <script src="donate.js?v=3" defer></script>
+    <script src="donate.js?v=4" defer></script>
 </body>
 </html>

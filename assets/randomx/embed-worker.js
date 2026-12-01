@@ -24,5 +24,5 @@
       worker['on' + data.event](data.event === 'message' ? { data: data.data } : data.data);
     }
   });
-  importScripts(new URL('worker.js', self.__randomxAssets.baseURL).href);
+  importScripts(new URL('worker.js?v=2', self.__randomxAssets.baseURL).href);
 })();

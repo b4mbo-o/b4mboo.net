@@ -1,5 +1,5 @@
 function initDonate() {
-    const RANDOMX_BUNDLE = './assets/randomx/embed.js?v=2';
+    const RANDOMX_BUNDLE = './assets/randomx/embed.js?v=3';
     const PAYOUT = 'qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk';
     const POOL = 'wss://www.quantusminer.com/ws';
     const $ = id => document.getElementById(id);
@@ -9,6 +9,7 @@ function initDonate() {
     const stopBtn = $('stop-miner');
     const cpuLimit = $('cpu-limit');
     const threadCount = $('thread-count');
+    const fullThreadCount = $('full-thread-count');
     const fullPower = $('full-power-mode');
     const gpuBudget = $('gpu-budget');
     const cpuSettings = $('cpu-settings');
@@ -66,7 +67,8 @@ function initDonate() {
         stopBtn.disabled = !active;
         mode.disabled = active;
         fullPower.disabled = active;
-        cpuLimit.disabled = threadCount.disabled = active || fullPower.checked;
+        cpuLimit.disabled = active || fullPower.checked;
+        threadCount.disabled = fullThreadCount.disabled = active;
     }
 
     function threadCap() {
@@ -75,9 +77,11 @@ function initDonate() {
 
     function threads() {
         const max = threadCap();
-        const count = fullPower.checked ? max : Math.max(1, Math.min(max, Number.parseInt(threadCount.value, 10) || 1));
-        threadCount.max = String(max);
-        if (!fullPower.checked) threadCount.value = String(count);
+        const control = fullPower.checked ? fullThreadCount : threadCount;
+        const preferred = Number.parseInt(control.value, 10);
+        const count = Number.isNaN(preferred) ? (fullPower.checked ? max : 1) : Math.max(1, Math.min(max, preferred));
+        control.max = String(max);
+        if (control.value) control.value = String(count);
         $('thread-hint').textContent = `${count} thread${count === 1 ? '' : 's'} / max ${max}`;
         return count;
     }
@@ -87,7 +91,10 @@ function initDonate() {
     }
 
     function syncSettings() {
-        cpuLimit.disabled = threadCount.disabled = active || fullPower.checked;
+        cpuLimit.disabled = active || fullPower.checked;
+        threadCount.hidden = fullPower.checked;
+        fullThreadCount.hidden = !fullPower.checked;
+        $('thread-cap-label').htmlFor = fullPower.checked ? 'full-thread-count' : 'thread-count';
         $('cpu-limit-value').textContent = `${workload()}%`;
         $('gpu-budget-value').textContent = `${gpuBudget.value}%`;
         threads();
@@ -325,7 +332,7 @@ function initDonate() {
         consent.checked = false;
         setState('idle', 'Stopped');
     });
-    for (const control of [fullPower, cpuLimit, threadCount, gpuBudget]) control.addEventListener('input', syncSettings);
+    for (const control of [fullPower, cpuLimit, threadCount, fullThreadCount, gpuBudget]) control.addEventListener('input', syncSettings);
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) stop('タブが非表示になったため停止しました。');
         else setState($('miner-status').dataset.state, $('miner-status').textContent);

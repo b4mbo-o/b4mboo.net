@@ -812,7 +812,7 @@
         s.urls.push(s.glueURL);
         const assets = { baseURL: config.assetBase, glueURL: s.glueURL, ...(light ? { build: 'st' } : {}) };
         const bootstrap = monitor + 'self.__randomxAssets=' + JSON.stringify(assets) +
-          ';importScripts(' + JSON.stringify(new URL(light ? 'worker.js' : 'embed-worker.js', config.assetBase).href) + ');';
+          ';importScripts(' + JSON.stringify(new URL(light ? 'worker.js?v=2' : 'embed-worker.js?v=2', config.assetBase).href) + ');';
         const url = URL.createObjectURL(new Blob([bootstrap], { type: 'application/javascript' }));
         s.urls.push(url);
         policyAttempt.stage = 'worker';

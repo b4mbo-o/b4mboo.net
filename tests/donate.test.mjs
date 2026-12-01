@@ -180,7 +180,7 @@ for (const trigger of ['stop', 'hidden', 'pagehide']) test(`${trigger} cancels a
     f.elements['miner-consent'].checked = true;
     const pending = f.elements['start-miner'].emit('click');
     assert.equal(f.scripts.length, 1);
-    assert.equal(f.scripts[0].src, './assets/randomx/embed.js?v=2');
+    assert.equal(f.scripts[0].src, './assets/randomx/embed.js?v=3');
     if (trigger === 'stop') f.elements['stop-miner'].emit('click');
     else if (trigger === 'pagehide') f.context.events.pagehide();
     else {
@@ -235,4 +235,29 @@ test('a terminal XMR engine error is shown, without starting GPU mining', async 
     assert.equal(f.elements['miner-status'].dataset.state, 'error');
     assert.equal(f.elements['miner-status'].textContent, 'Pool rejected login');
     assert.equal(f.workers.length + f.sockets.length, 0);
+});
+
+test('XMR Full power uses its own thread cap without overwriting the normal cap', async () => {
+    const f = fixture({ xmr: true, isolated: true });
+    f.installCpu();
+    const normal = f.elements['thread-count'];
+    const full = f.elements['full-thread-count'];
+    const toggle = f.elements['full-power-mode'];
+    normal.value = '2';
+    toggle.checked = true;
+    toggle.emit('input');
+    assert.equal(full.hidden, false);
+    assert.equal(f.elements['thread-cap-label'].htmlFor, 'full-thread-count');
+    full.value = '6';
+    full.emit('input');
+    f.elements['miner-consent'].checked = true;
+    await f.elements['start-miner'].emit('click');
+    assert.equal(f.miners[0].options.maxThreads, 6);
+    assert.equal(f.miners[0].options.workload, 100);
+    assert.equal(full.disabled, true);
+    f.elements['stop-miner'].emit('click');
+    toggle.checked = false;
+    toggle.emit('input');
+    assert.equal(full.hidden, true);
+    assert.equal(normal.value, '2');
 });
