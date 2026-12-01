@@ -180,7 +180,7 @@ for (const trigger of ['stop', 'hidden', 'pagehide']) test(`${trigger} cancels a
     f.elements['miner-consent'].checked = true;
     const pending = f.elements['start-miner'].emit('click');
     assert.equal(f.scripts.length, 1);
-    assert.equal(f.scripts[0].src, './assets/randomx/embed.js');
+    assert.equal(f.scripts[0].src, './assets/randomx/embed.js?v=2');
     if (trigger === 'stop') f.elements['stop-miner'].emit('click');
     else if (trigger === 'pagehide') f.context.events.pagehide();
     else {
@@ -206,8 +206,9 @@ for (const isolated of [false, true]) test(`XMR full power uses ${isolated ? 'th
     assert.equal(miner.options.wallet, xmrWallet);
     assert.equal(miner.options.proxy, 'wss://relay.example/xmr');
     assert.equal(miner.options.routeQuery, false);
-    assert.equal(miner.options.workload, 80);
-    assert.equal(miner.options.maxThreads, isolated ? 6 : 4);
+    assert.equal(miner.options.workload, 100);
+    assert.equal(miner.options.allowFullWorkload, true);
+    assert.equal(miner.options.maxThreads, 8);
     assert.equal(miner.options.mode, isolated ? 'full' : 'light');
     assert.equal(miner.starts, 1);
     miner.emit({ phase: 'mining', running: true, threads: 3, hashrate: 12.34, accepted: 2, rejected: 1 });

@@ -24,5 +24,5 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
 
     include /etc/nginx/snippets/b4mboo-xmr.conf;
-    location / { return 404; }
+    location / { return 302 https://b4mboo.net/donate.html; }
 }

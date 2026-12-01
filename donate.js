@@ -1,5 +1,5 @@
 (() => {
-    const RANDOMX_BUNDLE = './assets/randomx/embed.js';
+    const RANDOMX_BUNDLE = './assets/randomx/embed.js?v=2';
     const PAYOUT = 'qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk';
     const POOL = 'wss://www.quantusminer.com/ws';
     const $ = id => document.getElementById(id);
@@ -18,7 +18,7 @@
         /^wss:\/\/[^\s]+$/.test(proxy || '') && /^[a-z0-9.-]+$/i.test(pool || '') &&
         Number.isInteger(port) && port > 0 && port <= 65535;
     const logicalThreads = navigator.hardwareConcurrency || 2;
-    const hardwareThreads = Math.max(1, Math.min(16, Math.floor(logicalThreads * 0.8)));
+    const hardwareThreads = Math.min(32, logicalThreads);
     const minimumBudget = Math.min(80, Math.max(10, Math.ceil(100 / logicalThreads)));
     const cpuAvailable = xmrConfigured && window.isSecureContext && window.WebAssembly && typeof Worker === 'function' && logicalThreads > 1;
     const fullDatasetAvailable = window.crossOriginIsolated && typeof SharedArrayBuffer === 'function' &&
@@ -70,7 +70,7 @@
     }
 
     function threadCap() {
-        return fullPower.checked && fullDatasetAvailable ? hardwareThreads : Math.min(4, hardwareThreads);
+        return fullPower.checked ? hardwareThreads : Math.min(4, Math.floor(hardwareThreads * 0.8) || 1);
     }
 
     function threads() {
@@ -83,7 +83,7 @@
     }
 
     function workload() {
-        return fullPower.checked ? 80 : Math.min(80, Math.max(minimumBudget, Number(cpuLimit.value)));
+        return fullPower.checked ? 100 : Math.min(80, Math.max(minimumBudget, Number(cpuLimit.value)));
     }
 
     function syncSettings() {
@@ -166,7 +166,8 @@
         if (engine.version !== '0.3.0') throw new Error('対応するRandomXエンジンのバージョンは0.3.0です。');
         const instance = engine.create({
             wallet, proxy, pool, port, routeQuery: false, headless: true, mode: dataset, replicas: 0,
-            maxThreads, initThreads: maxThreads, workload: budget, memory: 25, memoryCap: 0.6,
+            maxThreads, initThreads: maxThreads, workload: budget, allowFullWorkload: fullPower.checked,
+            memory: fullPower.checked ? 40 : 25, memoryCap: fullPower.checked ? 2.5 : 0.6,
             workerName: 'b4mboo-web'
         });
         xmr = instance;

@@ -2,9 +2,9 @@
   "version": "0.3.0",
   "files": {
     "embed.js": {
-      "bytes": 68640,
-      "sha256": "c046d1924c564a29cbb632bfed8275c44580dea5b1fbf206ae36f6623124c63b",
-      "integrity": "sha384-X6NTs7EaHfMA7yUGQgTL70yzj8jDOithBJVtT+Y5Rzyz0TM8Pux53sRgZkBc+/km"
+      "bytes": 68792,
+      "sha256": "9510c9b58bdf3a96405e4a216f385bd35f43342ec7e4c6aae99b0c864d39a157",
+      "integrity": "sha384-crt3j8vyNszPL3ZSrDaAja78L/b6800fybdh8ujxvEPdH1iqR/zvm2l+YZLYfbdl"
     },
     "embed-worker.js": {
       "bytes": 1060,

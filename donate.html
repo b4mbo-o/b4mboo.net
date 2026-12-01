@@ -89,7 +89,7 @@
                             <input type="checkbox" id="full-power-mode">
                             <span>
                                 <strong>Full power mode</strong>
-                                <small>この端末で選べる最大スレッド数を使います。高速モードでは約2.5 GiBのメモリを使います。</small>
+                                <small>ブラウザが報告する論理スレッドを最大32まで使います。軽量モードのスレッド数はメモリ枠で調整されます。軽量モードは1スレッド約300 MiB、高速モードは合計約2.5 GiBを使います。</small>
                             </span>
                         </label>
 
@@ -99,7 +99,7 @@
                                 <span id="cpu-limit-value">20%</span>
                             </div>
                             <input type="range" id="cpu-limit" min="10" max="80" step="1" value="20" aria-describedby="cpu-budget-help">
-                            <p id="cpu-budget-help" class="donate-smallprint">採掘に割り当てる論理スレッドの目安です。CPU使用率や電力の上限ではありません。軽量モードは1スレッドにつき約300 MiBを使い、最大4スレッドです。</p>
+                            <p id="cpu-budget-help" class="donate-smallprint">論理スレッドの割り当て目安です。通常は最大4スレッド。実際のCPU使用率は端末によって変わります。</p>
                         </div>
                         <p class="donate-smallprint">XMR報酬は運営者の公開受取アドレス宛てです。参加者への支払いはありません。</p>
                         <code id="xmr-payout" class="donate-address" hidden></code>
@@ -182,6 +182,6 @@
         </section>
     </main>
 
-    <script src="donate.js" defer></script>
+    <script src="donate.js?v=2" defer></script>
 </body>
 </html>

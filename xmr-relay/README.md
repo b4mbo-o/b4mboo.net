@@ -31,7 +31,8 @@ Health requests (`GET /healthz` on loopback) do not connect to HashVault.
 `xmr.b4mboo.net.nginx` is a dedicated HTTPS vhost for the VPS relay. It uses
 its own certificate and includes `nginx.conf`, which reuses the common and
 WebSocket proxy snippets. Nginx terminates public HTTPS and overwrites
-`X-Real-IP`. Only `/xmr` is forwarded; other HTTPS paths return 404.
+`X-Real-IP`. The `/xmr` route forwards WebSocket connections. Other HTTPS paths
+redirect to `https://b4mboo.net/donate.html`.
 
 `xmr.b4mboo.net.http.nginx` is a bootstrap vhost for the first ACME webroot
 challenge. It serves only `/.well-known/acme-challenge/` from

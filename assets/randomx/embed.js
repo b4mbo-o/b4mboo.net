@@ -76,7 +76,9 @@
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Port must be 1–65535');
     const requestedWorkload = number(input.workload, 50, 'Workload');
     if (requestedWorkload < 0 || requestedWorkload > 100) throw new Error('Workload must be a percentage from 0 to 100');
-    const workload = Math.min(MAX_WORKLOAD, requestedWorkload);
+    // b4mboo.net: the headless controls ask for full power explicitly.
+    const workloadCap = input.headless === true && input.allowFullWorkload === true ? 100 : MAX_WORKLOAD;
+    const workload = Math.min(workloadCap, requestedWorkload);
     const proxy = new URL(input.proxy || (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
     if (!['ws:', 'wss:'].includes(proxy.protocol) || proxy.username || proxy.password || proxy.hash) {
       throw new Error('Proxy must be a ws:// or wss:// URL without credentials or a fragment');
@@ -103,7 +105,7 @@
     if (memoryCap <= 0 || memoryCap > 64) throw new Error('memoryCap must be a size in GB above 0, at most 64');
     if (input.optimizeArm !== undefined && typeof input.optimizeArm !== 'boolean') throw new Error('optimizeArm must be a boolean');
     return Object.freeze({ wallet, pool, port, proxy: proxy.href, assetBase: base.href,
-      workerName: String(input.workerName || 'embed').slice(0, 64), workload,
+      workerName: String(input.workerName || 'embed').slice(0, 64), workload, workloadCap,
       mode, maxThreads, replicas, initThreads, memory, memoryCap, optimizeArm: input.optimizeArm === true,
       tuning: tuning(input.tuning), routeQuery: input.routeQuery !== false,
       nonceMode: input.nonceMode || 'auto', keepalive: input.keepalive || 'auto',
@@ -121,8 +123,7 @@
 
   function limits(config, nav = navigator) {
     const reported = Number(nav.hardwareConcurrency);
-    // An unknown topology gets a single mining thread; a reported one-core
-    // device gets none, since one thread would violate the 80% cap.
+    // Use a conservative estimate when the browser doesn't report a topology.
     const reportedCores = Number.isFinite(reported) && reported >= 1 ? Math.floor(reported) : 2;
     const architecture = String(nav.architecture || (nav === navigator && hintedArchitecture) || '');
     const platform = String(nav.platform || (nav.userAgentData && nav.userAgentData.platform) || '');
@@ -133,7 +134,7 @@
     // independent, so efficiency cores only add to them; it never applies there.
     const armOptimized = arm && config.optimizeArm === true && config.mode !== 'light';
     const cores = armOptimized ? Math.max(1, Math.floor(reportedCores / 2)) : reportedCores;
-    const workloadCap = MAX_WORKLOAD;
+    const workloadCap = config.workloadCap ?? MAX_WORKLOAD;
     const maxThreads = Math.min(32, Math.floor(cores * workloadCap / 100), config.maxThreads || 32);
     return Object.freeze({ cores, reportedCores, arm, armOptimized, maxThreads, maxPercentage: maxThreads / cores * 100,
       workloadCap,
@@ -885,7 +886,7 @@
     function setWorkload(value) {
       const requested = number(value, 50, 'Workload');
       if (requested < 0 || requested > 100) throw new Error('Workload must be a percentage from 0 to 100');
-      requestedPercentage = Math.min(MAX_WORKLOAD, requested);
+      requestedPercentage = Math.min(budget.workloadCap, requested);
       const n = Math.min(budget.workloadCap, requestedPercentage);
       if (n === percentage) return;
       stop('Workload changed — confirm consent to restart');
