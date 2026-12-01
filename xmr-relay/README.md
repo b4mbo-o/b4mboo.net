@@ -44,8 +44,10 @@ The static site and browser WASM assets stay on GitHub Pages at `b4mboo.net`.
 The allowed WebSocket Origin is `https://b4mboo.net`, while `publicUrl` is
 `wss://xmr.b4mboo.net/xmr`. Browsers do not require a CORS header for WebSocket
 handshakes, but the relay checks the Origin explicitly. The page uses light
-mode when `crossOriginIsolated` is false. Relay response headers cannot enable
-a shared RandomX dataset on a separately hosted GitHub Pages document.
+mode when `crossOriginIsolated` is false. On GitHub Pages, the Donate page uses
+a service worker scoped to `/donate.html` to add COOP and COEP headers to its
+navigation response. It reloads once after activation so supported browsers
+can share the RandomX dataset in Full power mode.
 
 The relay limits total clients to 16, clients per IP to 2, and accepted
 connection attempts per IP to 12/minute. It pins the wallet and pool, rejects

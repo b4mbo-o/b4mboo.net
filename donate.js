@@ -1,4 +1,4 @@
-(() => {
+function initDonate() {
     const RANDOMX_BUNDLE = './assets/randomx/embed.js?v=2';
     const PAYOUT = 'qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk';
     const POOL = 'wss://www.quantusminer.com/ws';
@@ -333,4 +333,39 @@
     window.addEventListener('pagehide', () => stop());
     syncSettings();
     setState('idle', 'Stopped');
-})();
+}
+
+async function prepareDonate() {
+    const serviceWorker = navigator.serviceWorker;
+    if (window.crossOriginIsolated || !serviceWorker ||
+        !window.location.pathname.endsWith('/donate.html')) {
+        initDonate();
+        return;
+    }
+
+    const reloadKey = 'donate-isolation-reloaded';
+    let timeout;
+    try {
+        if (!sessionStorage.getItem(reloadKey)) {
+            const scope = new URL('./donate.html', window.location.href);
+            const activate = serviceWorker.register('./donate-isolation.js', { scope: scope.href })
+                .then(() => serviceWorker.ready);
+            const fallback = new Promise(resolve => {
+                timeout = window.setTimeout(resolve, 3000);
+            });
+            const registration = await Promise.race([activate, fallback]);
+            if (registration?.scope === scope.href) {
+                sessionStorage.setItem(reloadKey, '1');
+                window.location.reload();
+                return;
+            }
+        }
+    } catch {
+        // Browsers that block service workers or storage can still mine in light mode.
+    } finally {
+        window.clearTimeout(timeout);
+    }
+    initDonate();
+}
+
+void prepareDonate();
