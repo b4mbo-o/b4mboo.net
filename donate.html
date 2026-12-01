@@ -45,7 +45,7 @@
             <div class="card profile-card donate-hero-card">
                 <span class="card-label">Browser Mining</span>
                 <h2>CPU・GPUでb4mboo.netを支援する</h2>
-                <p>広告の代わりに、ブラウザのCPU（CoinIMP）またはGPU（Quantus）で支援できます。マイニングは下の説明に同意してStartを押した時だけ動きます。</p>
+                <p>ブラウザのCPUでMonero（XMR）、GPUでQuantus（QTC）を採掘して支援できます。マイニングは同意してStartを押した時だけ動きます。</p>
                 <div class="donate-notice">
                     <div class="policy-title">動作ルール</div>
                     <ul>
@@ -72,7 +72,7 @@
                     <div class="donate-setting">
                         <label for="mining-mode">Mining mode</label>
                         <select id="mining-mode">
-                            <option value="cpu">CPU · CoinIMP</option>
+                            <option value="cpu">CPU · Monero / RandomX</option>
                             <option value="gpu" id="gpu-option">GPU · Quantus / WebGPU</option>
                         </select>
                         <p id="gpu-support" class="donate-smallprint">GPUモードはWebGPU対応端末で利用できます。モードを変更すると同意がリセットされます。</p>
@@ -83,26 +83,30 @@
                         <span>選択したCPUまたはGPUを使用してマイニングすること、電力消費や発熱が増える可能性があることを理解して許可します。</span>
                     </label>
 
-                    <div id="cpu-settings">
+                    <div id="cpu-settings" data-xmr-wallet="42MsQvSNTeVJxJVyyNDbNkUiTxYLYS7S8YhH9f5xUfpiiVpnh6ty5kUbRsi6c8xSZaB8gAyoGCwNJVjccTzf6cc765WF6RC" data-xmr-relay="wss://xmr.b4mboo.net/xmr" data-xmr-pool="pool.hashvault.pro" data-xmr-pool-port="443">
+                        <p id="xmr-support" class="donate-smallprint"></p>
                         <label class="donate-power-mode">
                             <input type="checkbox" id="full-power-mode">
                             <span>
                                 <strong>Full power mode</strong>
-                                <small>CPU上限を100%相当にして、使える最大スレッドで回します。</small>
+                                <small>この端末で選べる最大スレッド数を使います。高速モードでは約2.5 GiBのメモリを使います。</small>
                             </span>
                         </label>
 
                         <div class="donate-setting">
                             <div class="donate-setting-head">
-                                <label for="cpu-limit">CPU limit</label>
+                                <label for="cpu-limit">CPU thread budget</label>
                                 <span id="cpu-limit-value">20%</span>
                             </div>
-                            <input type="range" id="cpu-limit" min="10" max="100" step="5" value="20">
+                            <input type="range" id="cpu-limit" min="10" max="80" step="1" value="20" aria-describedby="cpu-budget-help">
+                            <p id="cpu-budget-help" class="donate-smallprint">採掘に割り当てる論理スレッドの目安です。CPU使用率や電力の上限ではありません。軽量モードは1スレッドにつき約300 MiBを使い、最大4スレッドです。</p>
                         </div>
+                        <p class="donate-smallprint">XMR報酬は運営者の公開受取アドレス宛てです。参加者への支払いはありません。</p>
+                        <code id="xmr-payout" class="donate-address" hidden></code>
 
                         <div class="donate-setting">
                             <div class="donate-setting-head">
-                                <label for="thread-count">Threads</label>
+                                <label for="thread-count">Thread cap</label>
                                 <span id="thread-hint">1 thread</span>
                             </div>
                             <input type="number" id="thread-count" min="1" max="4" step="1" value="1" inputmode="numeric">
@@ -118,8 +122,9 @@
                             <input type="range" id="gpu-budget" min="10" max="100" step="5" value="20" aria-describedby="gpu-budget-help">
                             <p id="gpu-budget-help" class="donate-smallprint">GPU処理と休止の時間配分の目安です。100%は意図的な休止なしで動作します。タスクマネージャーの使用率や消費電力の上限を保証するものではありません。</p>
                             <p id="gpu-adapter" class="donate-smallprint">使用GPU: 初期化後に表示</p>
+                            <p id="gpu-timing" class="donate-smallprint">GPUの計算時間: 採掘開始後に表示</p>
                         </div>
-                        <p class="donate-smallprint">採掘報酬は運営者の下記アドレスに送られます。参加者への支払いはありません。CoinIMPとは別のQTC報酬です。</p>
+                        <p class="donate-smallprint">QTC報酬は運営者の下記アドレス宛てです。参加者への支払いはありません。</p>
                         <code class="donate-address">qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk</code>
                         <a class="donate-pool-link" href="https://www.quantusminer.com/miner?address=qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk" target="_blank" rel="noopener noreferrer">Quantus Poolで報酬・採掘状況を見る ↗</a>
                     </div>
@@ -147,7 +152,7 @@
                             <span>Hash rate</span>
                             <strong id="hash-rate">0 H/s</strong>
                         </div>
-                        <div class="donate-stat">
+                        <div class="donate-stat" id="hash-total-stat" hidden>
                             <span>Total hashes</span>
                             <strong id="total-hashes">0</strong>
                         </div>
@@ -160,7 +165,7 @@
                             <strong id="active-threads">0</strong>
                         </div>
                     </div>
-                    <div id="share-stats" class="donate-stats-grid" hidden>
+                    <div class="donate-stats-grid">
                         <div class="donate-stat">
                             <span>Accepted shares</span>
                             <strong id="accepted-shares">0</strong>
@@ -170,8 +175,8 @@
                             <strong id="rejected-shares">0</strong>
                         </div>
                     </div>
-                    <p id="gpu-stats-note" class="donate-smallprint" hidden>GPUのHash rate / Total hashesは確認できた計算数の下限です。報酬対象の判定はAccepted sharesとプール側の記録で確認できます。QTCの報酬額や受取を保証するものではありません。</p>
-                    <p class="donate-smallprint">Private API keyはこのページには入れていません。CPUモードはCoinIMPのsite key、GPUモードは公開受取アドレスだけを使用します。</p>
+                    <p class="donate-smallprint">Accepted sharesはプールが受理した件数です。入金額ではありません。未払い残高や最低支払額はプール側で確認してください。</p>
+                    <p id="gpu-stats-note" class="donate-smallprint" hidden>GPUのHash rate / Total hashesは確認できた計算数の下限です。</p>
                 </div>
             </div>
         </section>

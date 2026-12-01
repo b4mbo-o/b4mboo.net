@@ -1,0 +1,14 @@
+# Temporary HTTP vhost for the initial ACME webroot challenge.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name xmr.b4mboo.net;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/letsencrypt;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / { return 404; }
+}

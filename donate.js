@@ -1,5 +1,5 @@
 (() => {
-    const SITE_KEY = 'd23c337b39a36736437c35dd7d3bf79e3ea570a1adcab5a2ff8e9f909c7060c8';
+    const RANDOMX_BUNDLE = './assets/randomx/embed.js';
     const PAYOUT = 'qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk';
     const POOL = 'wss://www.quantusminer.com/ws';
     const $ = id => document.getElementById(id);
@@ -11,10 +11,21 @@
     const threadCount = $('thread-count');
     const fullPower = $('full-power-mode');
     const gpuBudget = $('gpu-budget');
-    const hardwareThreads = Math.max(1, Math.min(16, navigator.hardwareConcurrency || 1));
+    const cpuSettings = $('cpu-settings');
+    const { xmrWallet: wallet, xmrRelay: proxy, xmrPool: pool, xmrPoolPort } = cpuSettings.dataset;
+    const port = Number(xmrPoolPort);
+    const xmrConfigured = /^(?:4|8)[1-9A-HJ-NP-Za-km-z]{94}$/.test(wallet || '') &&
+        /^wss:\/\/[^\s]+$/.test(proxy || '') && /^[a-z0-9.-]+$/i.test(pool || '') &&
+        Number.isInteger(port) && port > 0 && port <= 65535;
+    const logicalThreads = navigator.hardwareConcurrency || 2;
+    const hardwareThreads = Math.max(1, Math.min(16, Math.floor(logicalThreads * 0.8)));
+    const minimumBudget = Math.min(80, Math.max(10, Math.ceil(100 / logicalThreads)));
+    const cpuAvailable = xmrConfigured && window.isSecureContext && window.WebAssembly && typeof Worker === 'function' && logicalThreads > 1;
+    const fullDatasetAvailable = window.crossOriginIsolated && typeof SharedArrayBuffer === 'function' &&
+        (!navigator.deviceMemory || navigator.deviceMemory >= 8);
     const gpuAvailable = window.isSecureContext && Boolean(navigator.gpu);
-    let miner = null;
-    let scriptPromise = null;
+    let xmr = null;
+    let cancelXmrLoad = null;
     let session = 0;
     let active = false;
     let worker = null;
@@ -30,7 +41,16 @@
     let sampleTime = 0;
     let sampleHashes = 0;
 
-    threadCount.max = String(hardwareThreads);
+    cpuLimit.min = String(minimumBudget);
+    cpuLimit.value = String(Math.max(minimumBudget, Number(cpuLimit.value)));
+    $('xmr-support').textContent = !xmrConfigured ? 'XMR採掘は準備中です。' :
+        !cpuAvailable ? 'このブラウザではXMR採掘を利用できません。' :
+            fullDatasetAvailable ? '軽量モードを利用できます。Full powerで高速モードに切り替わります。' :
+                'この環境では軽量モードのみ利用できます。';
+    if (/^(?:4|8)[1-9A-HJ-NP-Za-km-z]{94}$/.test(wallet || '')) {
+        $('xmr-payout').textContent = wallet;
+        $('xmr-payout').hidden = false;
+    }
     $('gpu-option').disabled = !gpuAvailable;
     if (!gpuAvailable) $('gpu-support').textContent = 'GPU採掘にはHTTPSとWebGPU対応のブラウザ・GPUが必要です。';
 
@@ -42,42 +62,44 @@
         $('miner-status').dataset.state = state;
         $('miner-status').textContent = message;
         $('miner-state-dot').className = `status-dot donate-dot is-${state}`;
-        startBtn.disabled = active || !consent.checked || document.hidden || (mode.value === 'gpu' && !gpuAvailable);
+        startBtn.disabled = active || !consent.checked || document.hidden || (mode.value === 'gpu' ? !gpuAvailable : !cpuAvailable);
         stopBtn.disabled = !active;
         mode.disabled = active;
+        fullPower.disabled = active;
+        cpuLimit.disabled = threadCount.disabled = active || fullPower.checked;
+    }
+
+    function threadCap() {
+        return fullPower.checked && fullDatasetAvailable ? hardwareThreads : Math.min(4, hardwareThreads);
     }
 
     function threads() {
-        const count = Math.max(1, Math.min(hardwareThreads, Number.parseInt(threadCount.value, 10) || 1));
-        threadCount.value = String(count);
-        $('thread-hint').textContent = `${count} thread${count === 1 ? '' : 's'} / max ${hardwareThreads}`;
+        const max = threadCap();
+        const count = fullPower.checked ? max : Math.max(1, Math.min(max, Number.parseInt(threadCount.value, 10) || 1));
+        threadCount.max = String(max);
+        if (!fullPower.checked) threadCount.value = String(count);
+        $('thread-hint').textContent = `${count} thread${count === 1 ? '' : 's'} / max ${max}`;
         return count;
     }
 
-    function throttle() {
-        return 1 - Number(cpuLimit.value) / 100;
+    function workload() {
+        return fullPower.checked ? 80 : Math.min(80, Math.max(minimumBudget, Number(cpuLimit.value)));
     }
 
     function syncSettings() {
-        if (fullPower.checked) {
-            cpuLimit.value = '100';
-            threadCount.value = String(hardwareThreads);
-        }
-        cpuLimit.disabled = fullPower.checked;
-        threadCount.disabled = fullPower.checked;
-        $('cpu-limit-value').textContent = `${cpuLimit.value}%`;
+        cpuLimit.disabled = threadCount.disabled = active || fullPower.checked;
+        $('cpu-limit-value').textContent = `${workload()}%`;
         $('gpu-budget-value').textContent = `${gpuBudget.value}%`;
-        const count = threads();
-        if (miner) {
-            miner.setThrottle(throttle());
-            miner.setNumThreads(count);
-        }
+        threads();
         if (worker) worker.postMessage({ kind: 'budget', budget: Number(gpuBudget.value) });
     }
 
     function stop(message = 'Stopped', state = 'idle') {
         active = false;
         session++;
+        cancelXmrLoad?.();
+        if (xmr) xmr.destroy();
+        xmr = null;
         window.clearTimeout(deadline);
         window.clearInterval(statsTimer);
         if (worker) worker.terminate();
@@ -88,7 +110,6 @@
         }
         socket = null;
         job = null;
-        if (miner) miner.stop();
         $('hash-rate').textContent = '0 H/s';
         $('active-threads').textContent = '0';
         setState(state, message);
@@ -114,54 +135,68 @@
         $('active-threads').textContent = '0';
     }
 
-    function loadCoinImp() {
-        if (window.Client) return Promise.resolve();
-        if (scriptPromise) return scriptPromise;
-        const script = document.createElement('script');
-        scriptPromise = new Promise((resolve, reject) => {
-            script.src = 'https://www.hostingcloud.racing/aKMl.js';
-            script.async = true;
-            const timer = window.setTimeout(() => reject(new Error('CoinIMPの読み込みがタイムアウトしました。')), 20000);
-            script.onload = () => {
+    function loadRandomX() {
+        if (window.RandomXEmbed) return Promise.resolve(window.RandomXEmbed);
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            function finish(error) {
                 window.clearTimeout(timer);
-                window.Client ? resolve() : reject(new Error('CoinIMPクライアントが見つかりません。'));
-            };
-            script.onerror = () => {
-                window.clearTimeout(timer);
-                reject(new Error('CoinIMPを読み込めません。ブラウザのブロック設定を確認してください。'));
-            };
+                script.onload = script.onerror = null;
+                script.remove();
+                cancelXmrLoad = null;
+                if (error) reject(error);
+                else resolve(window.RandomXEmbed);
+            }
+            const timer = window.setTimeout(() => finish(new Error('RandomXの読み込みがタイムアウトしました。')), 20000);
+            cancelXmrLoad = () => finish(new Error('Stopped'));
+            script.src = RANDOMX_BUNDLE;
+            script.onload = () => finish(window.RandomXEmbed ? null : new Error('RandomXエンジンが見つかりません。'));
+            script.onerror = () => finish(new Error('RandomXエンジンを読み込めませんでした。'));
             document.body.appendChild(script);
-        }).catch(error => {
-            script.remove();
-            scriptPromise = null;
-            throw error;
         });
-        return scriptPromise;
     }
 
-    async function startCpu(id) {
-        setState('loading', 'CoinIMPを読み込み中…');
-        await loadCoinImp();
+    async function startCpu(id, event) {
+        const maxThreads = threads();
+        const budget = workload();
+        const dataset = fullPower.checked && fullDatasetAvailable ? 'full' : 'light';
+        setState('loading', 'RandomXを読み込み中…');
+        const engine = await loadRandomX();
         if (!isCurrent(id)) return;
-        miner = new window.Client.Anonymous(SITE_KEY, { throttle: throttle(), threads: threads(), autoThreads: false, c: 'w' });
-        miner.on('open', () => { if (isCurrent(id)) setState('running', 'CPU mining · CoinIMP'); });
-        miner.on('close', () => { if (isCurrent(id)) stop('CoinIMPとの接続が終了しました。'); });
-        miner.on('error', () => { if (isCurrent(id)) fail('CoinIMPでエラーが発生しました。'); });
-        setState('loading', 'CoinIMPプールへの接続待ち…');
-        miner.start(window.Client.IF_EXCLUSIVE_TAB);
-        if (!isCurrent(id)) return;
-        if (miner.addMiningNotification) miner.addMiningNotification('Top', 'Mining with your permission. Stop anytime.', '#cccccc', 40, '#3d3d3d');
-        statsTimer = window.setInterval(() => {
+        if (engine.version !== '0.3.0') throw new Error('対応するRandomXエンジンのバージョンは0.3.0です。');
+        const instance = engine.create({
+            wallet, proxy, pool, port, routeQuery: false, headless: true, mode: dataset, replicas: 0,
+            maxThreads, initThreads: maxThreads, workload: budget, memory: 25, memoryCap: 0.6,
+            workerName: 'b4mboo-web'
+        });
+        xmr = instance;
+        if (instance.state.error) throw new Error(instance.state.error.message);
+        $('miner-engine').textContent = `CPU · RandomX / ${dataset}`;
+        instance.on('state', state => {
             if (!isCurrent(id)) return;
-            try {
-                $('hash-rate').textContent = `${Number(miner.getHashesPerSecond() || 0).toFixed(2)} H/s`;
-                $('total-hashes').textContent = Math.floor(miner.getTotalHashes()).toLocaleString('ja-JP');
-                $('active-threads').textContent = String(miner.getNumThreads());
-                $('miner-engine').textContent = miner.hasWASMSupport() ? 'CPU · WASM' : 'CPU · ASM.js';
-            } catch {
-                fail('CPU採掘の状態を取得できませんでした。');
+            if (state.phase === 'error') return fail(state.error?.message || 'XMR採掘でエラーが発生しました。');
+            if (state.phase === 'stopped') {
+                // The engine emits stopped just before publishing a terminal error.
+                Promise.resolve().then(() => {
+                    if (isCurrent(id) && instance.state.phase === 'stopped') stop(state.status);
+                });
+                return;
             }
-        }, 1000);
+            $('hash-rate').textContent = `${Number(state.hashrate || 0).toFixed(2)} H/s`;
+            $('active-threads').textContent = String(state.running ? state.threads : 0);
+            $('accepted-shares').textContent = String(state.accepted || 0);
+            $('rejected-shares').textContent = String(state.rejected || 0);
+            if (state.phase === 'mining') {
+                window.clearTimeout(deadline);
+                setState('running', 'CPU mining · Monero');
+            } else if (state.phase !== 'consent') setState('loading', state.status);
+        });
+        let acceptedConsent = false;
+        instance.on('consent-request', request => {
+            if (isCurrent(id)) acceptedConsent = request.accept();
+        });
+        armDeadline(120000, 'XMR採掘の初期化がタイムアウトしました。');
+        if (!instance.start(event) || !acceptedConsent) throw new Error('XMR採掘を開始できませんでした。');
     }
 
     function send(message) {
@@ -230,6 +265,10 @@
                     connectPool(id);
                 }
                 if (message.jobId !== workId || !job) return;
+                if (message.kind === 'timing') {
+                    const gpu = message.gpuMs == null ? '取得不可' : `${message.gpuMs.toFixed(2)} ms`;
+                    $('gpu-timing').textContent = `1回の処理量: ${message.count.toLocaleString('ja-JP')} / GPU計算: ${gpu} / 全体: ${message.elapsedMs.toFixed(2)} ms`;
+                }
                 if (message.kind === 'progress' || message.kind === 'found') {
                     total += message.hashes;
                     $('total-hashes').textContent = total.toLocaleString('ja-JP');
@@ -239,7 +278,6 @@
                         status: 'completed', job_id: job.job_id, nonce: message.nonce, work: message.nonce,
                         hash_count: message.hashes, elapsed_time: (performance.now() - startedAt) / 1000
                     } });
-                    dispatchJob();
                 }
             } catch (error) {
                 fail(error.message);
@@ -255,14 +293,15 @@
         }, 1000);
     }
 
-    startBtn.addEventListener('click', async () => {
-        if (active || !consent.checked || document.hidden) return;
+    startBtn.addEventListener('click', async event => {
+        const gpu = mode.value === 'gpu';
+        if (active || !consent.checked || document.hidden || (gpu ? !gpuAvailable : !cpuAvailable || !event?.isTrusted)) return;
         active = true;
         const id = ++session;
         resetStats();
         try {
-            if (mode.value === 'gpu') startGpu(id);
-            else await startCpu(id);
+            if (gpu) startGpu(id);
+            else await startCpu(id, event);
         } catch (error) {
             if (isCurrent(id)) fail(error.message);
         }
@@ -275,10 +314,10 @@
     mode.addEventListener('change', () => {
         stop();
         const gpu = mode.value === 'gpu';
-        $('cpu-settings').hidden = gpu;
+        cpuSettings.hidden = gpu;
         $('gpu-settings').hidden = !gpu;
         $('gpu-stats-note').hidden = !gpu;
-        $('share-stats').hidden = !gpu;
+        $('hash-total-stat').hidden = !gpu;
         $('miner-engine').textContent = 'Waiting';
         resetStats();
         // Changing the resource used requires a fresh opt-in.

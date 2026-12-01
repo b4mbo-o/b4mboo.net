@@ -6,20 +6,24 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../donate.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../donate.html', import.meta.url), 'utf8');
 const payout = 'qznZa3n4ZzrWfuhEhuQ7AJXBD44Vb3fdp1NNrTfBpKnSyDPvk';
+const xmrWallet = `4${'a'.repeat(94)}`;
 
-function fixture(gpu = true) {
+function fixture({ gpu = true, xmr = false, isolated = false } = {}) {
     function element() {
         return {
             value: '', checked: false, disabled: false, hidden: false, dataset: {}, textContent: '', events: {},
             addEventListener(name, callback) { this.events[name] = callback; },
-            emit(name) { return this.events[name]?.(); },
-            remove() {}
+            emit(name, event = { isTrusted: true }) { return this.events[name]?.(event); },
+            remove() { this.removed = true; }
         };
     }
     const elements = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(match => [match[1], element()]));
     Object.assign(elements['mining-mode'], { value: 'cpu' });
     elements['cpu-limit'].value = elements['gpu-budget'].value = '20';
     elements['thread-count'].value = '1';
+    if (xmr) Object.assign(elements['cpu-settings'].dataset, {
+        xmrWallet, xmrRelay: 'wss://relay.example/xmr', xmrPool: 'pool.example', xmrPoolPort: '443'
+    });
     const scripts = [], workers = [], sockets = [], miners = [], timers = new Map();
     const document = {
         hidden: false, events: {}, body: { appendChild: script => scripts.push(script) },
@@ -29,8 +33,9 @@ function fixture(gpu = true) {
     let timerId = 0;
     const context = {
         document, navigator: { hardwareConcurrency: 8, gpu: gpu ? {} : undefined },
-        isSecureContext: true, performance, crypto: { randomUUID: () => '12345678-1234' },
-        addEventListener() {},
+        isSecureContext: true, crossOriginIsolated: isolated, WebAssembly, SharedArrayBuffer, performance,
+        crypto: { randomUUID: () => '12345678-1234' }, events: {},
+        addEventListener(name, callback) { this.events[name] = callback; },
         setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
         setInterval(callback) { timers.set(++timerId, callback); return timerId; },
         clearTimeout(id) { timers.delete(id); }, clearInterval(id) { timers.delete(id); },
@@ -54,15 +59,21 @@ function fixture(gpu = true) {
     context.window = context;
     vm.runInNewContext(source, context);
     function installCpu() {
-        context.Client = {
-            IF_EXCLUSIVE_TAB: 0,
-            Anonymous: class {
-                events = {}; starts = 0; stops = 0;
-                constructor(key, options) { this.options = options; miners.push(this); }
-                on(name, callback) { this.events[name] = callback; }
-                start() { this.starts++; this.events.open?.(); }
-                stop() { this.stops++; this.events.close?.(); }
-                setThrottle() {} setNumThreads() {}
+        context.RandomXEmbed = {
+            version: '0.3.0',
+            create(options) {
+                const miner = { options, events: {}, state: {}, starts: 0, stops: 0,
+                    on(name, callback) { this.events[name] = callback; },
+                    start(event) {
+                        assert.equal(event.isTrusted, true);
+                        this.events['consent-request']({ accept: () => { this.starts++; return true; } });
+                        return true;
+                    },
+                    destroy() { this.stops++; this.emit({ phase: 'stopped' }); },
+                    emit(state) { this.state = state; this.events.state?.(state); }
+                };
+                miners.push(miner);
+                return miner;
             }
         };
     }
@@ -80,7 +91,7 @@ test('loading the page does not load an engine or connect to a pool', () => {
     const f = fixture();
     assert.equal(f.elements['start-miner'].disabled, true);
     assert.equal(f.scripts.length + f.workers.length + f.sockets.length, 0);
-    assert.equal(fixture(false).elements['gpu-option'].disabled, true);
+    assert.equal(fixture({ gpu: false }).elements['gpu-option'].disabled, true);
 });
 
 test('Stop cancels GPU initialization and ignores a late ready message', async () => {
@@ -126,8 +137,15 @@ test('pool uses the configured payout, ignores stale work and counts only confir
     socket.emit({ NewJob: { job_id: 'second', mining_hash: '01'.repeat(32), difficulty: '2' } });
     worker.emit({ kind: 'found', jobId: oldId, nonce: '00'.repeat(64), hashes: 1 });
     assert.equal(socket.sent.length, 2);
+    const dispatched = worker.messages.length;
     worker.emit({ kind: 'found', jobId: worker.messages.at(-1).id, nonce: '01'.repeat(64), hashes: 1 });
     assert.equal(JSON.parse(socket.sent.at(-1)).JobResult.job_id, 'second');
+    assert.equal(worker.messages.length, dispatched, 'a solution must not restart the worker');
+    worker.emit({ kind: 'found', jobId: worker.messages.at(-1).id, nonce: '02'.repeat(64), hashes: 1 });
+    assert.equal(JSON.parse(socket.sent.at(-1)).JobResult.nonce, '02'.repeat(64));
+    assert.equal(worker.messages.length, dispatched);
+    worker.emit({ kind: 'timing', jobId: worker.messages.at(-1).id, count: 8192, gpuMs: 4, elapsedMs: 20 });
+    assert.match(f.elements['gpu-timing'].textContent, /8,192.*4\.00 ms.*20\.00 ms/);
     assert.equal(f.elements['accepted-shares'].textContent, '0');
     socket.emit({ ShareAccepted: {} });
     assert.equal(f.elements['accepted-shares'].textContent, '1');
@@ -146,31 +164,74 @@ test('GPU validation failure stops without starting CPU', async () => {
     assert.equal(f.workers[0].terminated, true);
 });
 
-test('stopping a pending CoinIMP load prevents CPU mining after it resolves', async () => {
-    const f = fixture();
+test('XMR without configuration or without a trusted opt-in cannot load its engine', async () => {
+    for (const xmr of [false, true]) {
+        const f = fixture({ xmr });
+        f.elements['miner-consent'].checked = true;
+        f.elements['miner-consent'].emit('change');
+        assert.equal(f.elements['start-miner'].disabled, !xmr);
+        await f.elements['start-miner'].emit('click', { isTrusted: !xmr });
+        assert.equal(f.scripts.length, 0);
+    }
+});
+
+for (const trigger of ['stop', 'hidden', 'pagehide']) test(`${trigger} cancels a pending RandomX engine load`, async () => {
+    const f = fixture({ xmr: true });
     f.elements['miner-consent'].checked = true;
     const pending = f.elements['start-miner'].emit('click');
     assert.equal(f.scripts.length, 1);
-    f.elements['stop-miner'].emit('click');
+    assert.equal(f.scripts[0].src, './assets/randomx/embed.js');
+    if (trigger === 'stop') f.elements['stop-miner'].emit('click');
+    else if (trigger === 'pagehide') f.context.events.pagehide();
+    else {
+        f.document.hidden = true;
+        f.document.events.visibilitychange();
+    }
     f.installCpu();
-    f.scripts[0].onload();
     await pending;
+    assert.equal(f.scripts[0].removed, true);
+    assert.equal(f.scripts[0].onload, null);
     assert.equal(f.miners.length, 0);
     assert.equal(f.elements['miner-status'].dataset.state, 'idle');
 });
 
-test('CPU start, full power and stop preserve the existing engine behavior', async () => {
-    const f = fixture();
+for (const isolated of [false, true]) test(`XMR full power uses ${isolated ? 'the shared dataset' : 'bounded light mode'}`, async () => {
+    const f = fixture({ xmr: true, isolated });
     f.installCpu();
     f.elements['full-power-mode'].checked = true;
     f.elements['full-power-mode'].emit('input');
     f.elements['miner-consent'].checked = true;
     await f.elements['start-miner'].emit('click');
-    assert.equal(f.miners[0].options.throttle, 0);
-    assert.equal(f.miners[0].options.threads, 8);
-    assert.equal(f.miners[0].starts, 1);
+    const miner = f.miners[0];
+    assert.equal(miner.options.wallet, xmrWallet);
+    assert.equal(miner.options.proxy, 'wss://relay.example/xmr');
+    assert.equal(miner.options.routeQuery, false);
+    assert.equal(miner.options.workload, 80);
+    assert.equal(miner.options.maxThreads, isolated ? 6 : 4);
+    assert.equal(miner.options.mode, isolated ? 'full' : 'light');
+    assert.equal(miner.starts, 1);
+    miner.emit({ phase: 'mining', running: true, threads: 3, hashrate: 12.34, accepted: 2, rejected: 1 });
     assert.equal(f.elements['miner-status'].dataset.state, 'running');
-    f.elements['stop-miner'].emit('click');
-    assert.equal(f.miners[0].stops, 1);
+    assert.equal(f.elements['hash-rate'].textContent, '12.34 H/s');
+    assert.equal(f.elements['accepted-shares'].textContent, '2');
+    assert.equal(f.elements['rejected-shares'].textContent, '1');
+    f.elements['miner-consent'].checked = false;
+    f.elements['miner-consent'].emit('change');
+    assert.equal(miner.stops, 1);
+    assert.equal(f.elements['hash-rate'].textContent, '0 H/s');
     assert.equal(f.timers.size, 0);
+});
+
+test('a terminal XMR engine error is shown, without starting GPU mining', async () => {
+    const f = fixture({ xmr: true });
+    f.installCpu();
+    f.elements['miner-consent'].checked = true;
+    await f.elements['start-miner'].emit('click');
+    const miner = f.miners[0];
+    miner.emit({ phase: 'stopped' });
+    miner.emit({ phase: 'error', error: { message: 'Pool rejected login' } });
+    assert.equal(miner.stops, 1);
+    assert.equal(f.elements['miner-status'].dataset.state, 'error');
+    assert.equal(f.elements['miner-status'].textContent, 'Pool rejected login');
+    assert.equal(f.workers.length + f.sockets.length, 0);
 });

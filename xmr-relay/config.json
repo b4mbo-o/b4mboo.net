@@ -1,0 +1,11 @@
+{
+  "origin": "https://b4mboo.net",
+  "publicUrl": "wss://xmr.b4mboo.net/xmr",
+  "wallet": "42MsQvSNTeVJxJVyyNDbNkUiTxYLYS7S8YhH9f5xUfpiiVpnh6ty5kUbRsi6c8xSZaB8gAyoGCwNJVjccTzf6cc765WF6RC",
+  "hostname": "pool.hashvault.pro",
+  "port": 443,
+  "fingerprint256": "420c7850e09b7c0bdcf748a7da9eb3647daf8515718f36d9ccfdd6b9ff834b14",
+  "listenPort": 8789,
+  "maxClients": 16,
+  "maxClientsPerIp": 2
+}
